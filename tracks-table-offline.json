@@ -7,53 +7,14 @@
   },
   "segmentsConfig": {
     "schemaName": "tracks",
-    "timeColumnName": null,
-    "replication": "1",
-    "replicasPerPartition": "1",
-    "retentionTimeUnit": null,
-    "retentionTimeValue": null,
-    "segmentPushType": "APPEND",
-    "segmentPushFrequency": "HOURLY",
-    "crypterClassName": null,
-    "peerSegmentDownloadScheme": null
+    "replication": "2",
+    "segmentPushType": "APPEND"
   },
   "tableIndexConfig": {
     "loadMode": "MMAP",
-    "invertedIndexColumns": [],
-    "createInvertedIndexDuringSegmentGeneration": false,
-    "rangeIndexColumns": [],
-    "sortedColumn": [
-      "album",
-      "artist"
-    ],
-    "bloomFilterColumns": [],
-    "bloomFilterConfigs": null,
-    "noDictionaryColumns": [],
-    "onHeapDictionaryColumns": [],
-    "varLengthDictionaryColumns": [],
-    "enableDefaultStarTree": false,
-    "starTreeIndexConfigs": null,
-    "enableDynamicStarTreeCreation": false,
-    "segmentPartitionConfig": null,
-    "columnMinMaxValueGeneratorMode": null,
-    "nullHandlingEnabled": false,
-    "DictionaryColumns": [
-      "album",
-      "artist"
-    ]
+    "invertedIndexColumns": ["album", "artist"]
   },
-  "metadata": {},
-  "ingestionConfig": {
-    "filterConfig": null,
-    "transformConfigs": null
-  },
-  "quota": {
-    "storage": null,
-    "maxQueriesPerSecond": null
-  },
-  "task": null,
   "routing": {
-    "segmentPrunerTypes": null,
     "instanceSelectorType": "replicaGroup"
   },
   "instanceAssignmentConfigMap": {
@@ -63,15 +24,10 @@
       },
       "replicaGroupPartitionConfig": {
         "replicaGroupBased": true,
-        "numReplicaGroups": "2",
-        "numInstancesPerReplicaGroup": "1"
+        "numReplicaGroups": 2,
+        "numInstancesPerReplicaGroup": 1
       }
     }
   },
-  "query": {
-    "timeoutMs": null
-  },
-  "fieldConfigList": [],
-  "upsertConfig": null,
-  "tierConfigs": null
+  "metadata": {}
 }
