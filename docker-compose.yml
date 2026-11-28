@@ -1,190 +1,237 @@
-version: '3'
+name: pinot
 
+x-zookeeper: &zookeeper
+  image: zookeeper:3.9.7
+  restart: unless-stopped
+  healthcheck:
+    test: nc -z localhost 2181 || exit 1
+    interval: 10s
+    timeout: 10s
+    retries: 10
+
+x-zookeeper-env: &zookeeper-env
+  ZOO_PORT: 2181
+  ZOO_SERVERS: server.1=zookeeper-1:2888:3888;2181 server.2=zookeeper-2:2888:3888;2181 server.3=zookeeper-3:2888:3888;2181
+  ZOO_4LW_COMMANDS_WHITELIST: ruok,srvr,stat,mntr
+
+x-pinot: &pinot
+  image: apachepinot/pinot:1.6.0
+  restart: unless-stopped
+
+x-depends-on-zookeeper: &depends-on-zookeeper
+  zookeeper-1:
+    condition: service_healthy
+  zookeeper-2:
+    condition: service_healthy
+  zookeeper-3:
+    condition: service_healthy
+
+# Pinot components reach ZooKeeper over the internal Docker network, where every
+# node listens on 2181 (2182/2183 are host-side mappings only).
 services:
   zookeeper-1:
-    image: zookeeper:latest
+    <<: *zookeeper
     hostname: zookeeper-1
-    restart: "unless-stopped"
     ports:
       - "2181:2181"
     environment:
+      <<: *zookeeper-env
       ZOO_MY_ID: 1
-      ZOO_PORT: 2181
-      ZOO_SERVERS: server.1=zookeeper-1:2888:3888;2181 server.2=zookeeper-2:2888:3888;2181 server.3=zookeeper-3:2888:3888;2181 
     volumes:
       - zkData1:/data
-      - zkCatalog1:/catalog
-    healthcheck:
-      test: nc -z localhost 2181 || exit 1
-      interval: 10s
-      timeout: 10s
-      retries: 10
+      - zkCatalog1:/datalog
 
   zookeeper-2:
-    image: zookeeper:latest
-    restart: "unless-stopped"
+    <<: *zookeeper
     hostname: zookeeper-2
     ports:
       - "2182:2181"
     environment:
+      <<: *zookeeper-env
       ZOO_MY_ID: 2
-      ZOO_PORT: 2181
-      ZOO_SERVERS: server.1=zookeeper-1:2888:3888;2181 server.2=zookeeper-2:2888:3888;2181 server.3=zookeeper-3:2888:3888;2181 
     volumes:
       - zkData2:/data
-      - zkCatalog2:/catalog
-    healthcheck:
-      test: nc -z localhost 2181 || exit 1
-      interval: 10s
-      timeout: 10s
-      retries: 10
+      - zkCatalog2:/datalog
 
   zookeeper-3:
-    image: zookeeper:latest
-    restart: "unless-stopped"
+    <<: *zookeeper
     hostname: zookeeper-3
     ports:
       - "2183:2181"
     environment:
+      <<: *zookeeper-env
       ZOO_MY_ID: 3
-      ZOO_PORT: 2181
-      ZOO_SERVERS: server.1=zookeeper-1:2888:3888;2181 server.2=zookeeper-2:2888:3888;2181 server.3=zookeeper-3:2888:3888;2181 
     volumes:
       - zkData3:/data
-      - zkCatalog3:/catalog
-    healthcheck:
-      test: nc -z localhost 2181 || exit 1
-      interval: 10s
-      timeout: 10s
-      retries: 10
+      - zkCatalog3:/datalog
 
   controller-1:
-    image: apachepinot/pinot:0.10.0
-    restart: "unless-stopped"
+    <<: *pinot
     hostname: controller-1
+    environment:
+      JAVA_OPTS: "-Xms256M -Xmx1G -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     volumes:
       - pinotController1:/tmp/data/controller
     ports:
       - "9001:9001"
-    command: StartController -zkAddress zookeeper-1:2181,zookeeper-2:2182,zookeeper-3:2183 -clusterName PinotCluster -controllerPort 9001
+    command: >-
+      StartController
+      -zkAddress zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      -clusterName PinotCluster
+      -controllerHost controller-1
+      -controllerPort 9001
+      -dataDir /tmp/data/controller
     depends_on:
-      zookeeper-1:
-        condition: service_healthy
-      zookeeper-2:
-        condition: service_healthy
-      zookeeper-3:
-        condition: service_healthy
+      <<: *depends-on-zookeeper
     healthcheck:
-      test: curl --fail -s http://controller-1:9001/ || exit 1
-      interval: 1m30s
+      test: curl --fail -s http://localhost:9001/health || exit 1
+      interval: 10s
       timeout: 10s
-      retries: 5
+      retries: 30
+      start_period: 30s
 
   controller-2:
-    image: apachepinot/pinot:0.10.0
-    restart: "unless-stopped"
+    <<: *pinot
     hostname: controller-2
+    environment:
+      JAVA_OPTS: "-Xms256M -Xmx1G -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     volumes:
       - pinotController2:/tmp/data/controller
     ports:
       - "9002:9002"
-    command: StartController -zkAddress zookeeper-1:2181,zookeeper-2:2182,zookeeper-3:2183 -clusterName PinotCluster -controllerPort 9002
+    command: >-
+      StartController
+      -zkAddress zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      -clusterName PinotCluster
+      -controllerHost controller-2
+      -controllerPort 9002
+      -dataDir /tmp/data/controller
     depends_on:
-      zookeeper-1:
-        condition: service_healthy
-      zookeeper-2:
-        condition: service_healthy
-      zookeeper-3:
-        condition: service_healthy
+      <<: *depends-on-zookeeper
       controller-1:
         condition: service_healthy
     healthcheck:
-      test: curl --fail -s http://controller-2:9002/ || exit 1
-      interval: 1m30s
+      test: curl --fail -s http://localhost:9002/health || exit 1
+      interval: 10s
       timeout: 10s
-      retries: 5
+      retries: 30
+      start_period: 30s
 
   broker-1:
-    image: apachepinot/pinot:0.10.0
-    restart: "unless-stopped"
+    <<: *pinot
     hostname: broker-1
+    environment:
+      JAVA_OPTS: "-Xms256M -Xmx1G -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     ports:
       - "7001:7001"
-    command: StartBroker -zkAddress zookeeper-1:2181,zookeeper-2:2182,zookeeper-3:2183 -clusterName PinotCluster -brokerPort 7001
+    command: >-
+      StartBroker
+      -zkAddress zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      -clusterName PinotCluster
+      -brokerHost broker-1
+      -brokerPort 7001
     depends_on:
-      zookeeper-1:
-        condition: service_healthy
-      zookeeper-2:
-        condition: service_healthy
-      zookeeper-3:
-        condition: service_healthy
+      <<: *depends-on-zookeeper
       controller-1:
         condition: service_healthy
       controller-2:
         condition: service_healthy
+    healthcheck:
+      test: curl --fail -s http://localhost:7001/health || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
 
   broker-2:
-    image: apachepinot/pinot:0.10.0
-    restart: "unless-stopped"
+    <<: *pinot
     hostname: broker-2
+    environment:
+      JAVA_OPTS: "-Xms256M -Xmx1G -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     ports:
       - "7002:7002"
-    command: StartBroker -zkAddress zookeeper-1:2181,zookeeper-2:2182,zookeeper-3:2183 -clusterName PinotCluster -brokerPort 7002
+    command: >-
+      StartBroker
+      -zkAddress zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      -clusterName PinotCluster
+      -brokerHost broker-2
+      -brokerPort 7002
     depends_on:
-      zookeeper-1:
-        condition: service_healthy
-      zookeeper-2:
-        condition: service_healthy
-      zookeeper-3:
-        condition: service_healthy
+      <<: *depends-on-zookeeper
       controller-1:
         condition: service_healthy
       controller-2:
         condition: service_healthy
+    healthcheck:
+      test: curl --fail -s http://localhost:7002/health || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
 
   server-1:
-    image: apachepinot/pinot:0.10.0
-    restart: "unless-stopped"
+    <<: *pinot
     hostname: server-1
+    environment:
+      JAVA_OPTS: "-Xms512M -Xmx2G -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     volumes:
       - pinotServer1:/tmp/data/server
     ports:
       - "8001:8001"
       - "8011:8011"
-    command: StartServer -zkAddress zookeeper-1:2181,zookeeper-2:2182,zookeeper-3:2183 -clusterName PinotCluster -serverPort 8001 -serverAdminPort 8011
+    command: >-
+      StartServer
+      -zkAddress zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      -clusterName PinotCluster
+      -serverHost server-1
+      -serverPort 8001
+      -serverAdminPort 8011
+      -dataDir /tmp/data/server/index
+      -segmentDir /tmp/data/server/segmentTar
     depends_on:
-      zookeeper-1:
-        condition: service_healthy
-      zookeeper-2:
-        condition: service_healthy
-      zookeeper-3:
-        condition: service_healthy
+      <<: *depends-on-zookeeper
       controller-1:
         condition: service_healthy
       controller-2:
         condition: service_healthy
+    healthcheck:
+      test: curl --fail -s http://localhost:8011/health || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
 
   server-2:
-    image: apachepinot/pinot:0.10.0
-    restart: "unless-stopped"
+    <<: *pinot
     hostname: server-2
+    environment:
+      JAVA_OPTS: "-Xms512M -Xmx2G -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     volumes:
       - pinotServer2:/tmp/data/server
     ports:
       - "8002:8002"
       - "8012:8012"
-    command: StartServer -zkAddress zookeeper-1:2181,zookeeper-2:2182,zookeeper-3:2183 -clusterName PinotCluster -serverPort 8002 -serverAdminPort 8012
+    command: >-
+      StartServer
+      -zkAddress zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      -clusterName PinotCluster
+      -serverHost server-2
+      -serverPort 8002
+      -serverAdminPort 8012
+      -dataDir /tmp/data/server/index
+      -segmentDir /tmp/data/server/segmentTar
     depends_on:
-      zookeeper-1:
-        condition: service_healthy
-      zookeeper-2:
-        condition: service_healthy
-      zookeeper-3:
-        condition: service_healthy
+      <<: *depends-on-zookeeper
       controller-1:
         condition: service_healthy
       controller-2:
         condition: service_healthy
+    healthcheck:
+      test: curl --fail -s http://localhost:8012/health || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
 
 volumes:
   zkData1:
